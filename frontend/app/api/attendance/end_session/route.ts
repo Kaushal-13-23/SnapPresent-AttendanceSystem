@@ -56,24 +56,28 @@ export async function POST(request: Request) {
       })
       .eq('id', sessionId);
 
-    // 3. Insert individual attendance logs for reporting
+    // 3. Optional individual attendance logs for reporting
     if (students.length > 0) {
-      const attendanceRows = students.map((s) => ({
-        id: crypto.randomUUID(),
-        session_id: sessionId,
-        studentId: s.student_id,
-        studentName: s.student_name,
-        date: sessionDoc.date || new Date().toISOString().split('T')[0],
-        subject: sessionDoc.subject,
-        department: sessionDoc.department,
-        year: sessionDoc.year,
-        division: sessionDoc.division,
-        status: s.present ? 'present' : 'absent',
-        markedAt: s.marked_at,
-        created_at: Date.now() / 1000,
-      }));
+      try {
+        const attendanceRows = students.map((s) => ({
+          id: crypto.randomUUID(),
+          session_id: sessionId,
+          studentId: s.student_id,
+          studentName: s.student_name,
+          date: sessionDoc.date || new Date().toISOString().split('T')[0],
+          subject: sessionDoc.subject,
+          department: sessionDoc.department,
+          year: sessionDoc.year,
+          division: sessionDoc.division,
+          status: s.present ? 'present' : 'absent',
+          markedAt: s.marked_at,
+          created_at: Date.now() / 1000,
+        }));
 
-      await supabaseServer.from('attendance').insert(attendanceRows);
+        await supabaseServer.from('attendance').insert(attendanceRows);
+      } catch {
+        // Optional flat table; master session state is preserved in attendance_records
+      }
     }
 
     // 4. Notify Render backend in background (non-blocking)
