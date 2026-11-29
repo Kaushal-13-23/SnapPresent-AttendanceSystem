@@ -17,7 +17,7 @@ USER user
 ENV HOME=/home/user \
     PATH=/home/user/.local/bin:$PATH \
     PYTHONUNBUFFERED=1 \
-    PORT=7860
+    PORT=5000
 
 WORKDIR $HOME/app
 
@@ -34,8 +34,8 @@ RUN mkdir -p $HOME/.deepface/weights && \
 # Copy all application files
 COPY --chown=user:user . .
 
-# Expose port (default 5000 or Railway/HF dynamic $PORT)
-EXPOSE 5000
+# Expose ports (both 5000 and 8080 supported)
+EXPOSE 5000 8080
 
-# Run Gunicorn server with dynamic $PORT support
-CMD ["sh", "-c", "gunicorn --bind 0.0.0.0:${PORT:-5000} --workers 1 --threads 4 --timeout 180 app:app"]
+# Run multi-port Gunicorn server
+CMD ["python", "run_server.py"]
