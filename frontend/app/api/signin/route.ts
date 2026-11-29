@@ -20,11 +20,13 @@ export async function POST(request: Request) {
     let tableName = isTeacher ? 'auth_teachers' : 'auth_users';
 
     // 1. Fetch user by email from Supabase
-    let { data: user, error: fetchError } = await supabaseServer
+    const { data: initialUser, error: fetchError } = await supabaseServer
       .from(tableName)
       .select('*')
       .ilike('email', normalizedEmail)
       .maybeSingle();
+
+    let user = initialUser;
 
     if (fetchError) {
       console.error('Supabase query error during signin:', fetchError);

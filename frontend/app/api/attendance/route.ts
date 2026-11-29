@@ -30,9 +30,9 @@ export async function GET(request: Request) {
     const { data: sessions } = await attQuery.order('created_at', { ascending: false }).limit(1);
     const sessionDoc = sessions?.[0] || null;
 
-    const sessionMap: Record<string, { status?: string; markedAt?: string }> = {};
+    const sessionMap: Record<string, { status?: string; markedAt?: string; present?: boolean; marked_at?: string }> = {};
     if (sessionDoc?.students && Array.isArray(sessionDoc.students)) {
-      sessionDoc.students.forEach((s: { student_id?: string; studentId?: string; status?: string; markedAt?: string }) => {
+      sessionDoc.students.forEach((s: { student_id?: string; studentId?: string; status?: string; markedAt?: string; present?: boolean; marked_at?: string }) => {
         const sid = s.student_id || s.studentId;
         if (sid) {
           sessionMap[sid] = s;
@@ -62,7 +62,7 @@ export async function GET(request: Request) {
 
       if (studentId && sid !== studentId) return;
 
-      const isPresent = sessionMap[sid]?.status === 'present';
+      const isPresent = sessionMap[sid]?.status === 'present' || sessionMap[sid]?.present === true;
       if (isPresent) presentCount++;
 
       attendanceList.push({
@@ -74,7 +74,7 @@ export async function GET(request: Request) {
         year: st.year || year || '',
         division: st.division || division || '',
         status: isPresent ? 'present' : 'absent',
-        markedAt: sessionMap[sid]?.markedAt || null,
+        markedAt: sessionMap[sid]?.markedAt || sessionMap[sid]?.marked_at || null,
       });
     });
 
