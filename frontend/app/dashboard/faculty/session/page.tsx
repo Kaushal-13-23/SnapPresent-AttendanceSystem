@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useCallback } from 'react';
+import React, { useState, useRef, useCallback, useEffect } from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -58,6 +58,12 @@ export default function FacultyLiveSessionPage() {
 
   // Live Session Controls & Metrics
   const [isPaused, setIsPaused] = useState<boolean>(false);
+  const isPausedRef = useRef<boolean>(isPaused);
+  useEffect(() => {
+    isPausedRef.current = isPaused;
+  }, [isPaused]);
+
+  const [isManualScanning, setIsManualScanning] = useState<boolean>(false);
   const [totalPresentNow, setTotalPresentNow] = useState<number>(0);
   const [duplicatesPrevented, setDuplicatesPrevented] = useState<number>(0);
   const [matchedFeed, setMatchedFeed] = useState<RecognizedEvent[]>([]);
@@ -104,53 +110,13 @@ export default function FacultyLiveSessionPage() {
     }
   }, []);
 
-  // Step 1: Initialize session on backend
-  const handleStartSession = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!subject || !department) {
-      error('Please specify both subject and department', 'Setup Error');
-      return;
-    }
-
-    try {
-      const payload: CreateSessionPayload = {
-        date,
-        subject,
-        department,
-        year,
-        division,
-      };
-
-      const res = await api.createSession(payload);
-      setSessionId(res.session_id);
-      setStudentsPreloaded(res.students_count);
-      setSessionActive(true);
-      setMatchedFeed([]);
-      setTotalPresentNow(0);
-      setDuplicatesPrevented(0);
-      setIsPaused(false);
-      setScannerStatus({ text: 'Session active. Ready for student faces.', type: 'scanning' });
-
-      success(
-        `Session initiated for ${subject} (${department} - ${year} Div ${division}). Preloaded ${res.students_count} roster students.`,
-        'Session Active'
-      );
-
-      // Start live sampling
-      startScanning(res.session_id);
-    } catch (err: unknown) {
-      const msg = (err as Error)?.message || 'Failed to start live session';
-      error(msg, 'Session Error');
-    }
-  };
-
   // Start live webcam sampling loop (~2s interval with frame drop)
   const startScanning = useCallback(
     (currentSessionId: string) => {
       if (!webcamRef.current) return;
 
       webcamRef.current.startLiveSampling(async (base64Frame: string) => {
-        if (isPaused) return;
+        if (isPausedRef.current) return;
 
         try {
           const res = await api.realMarkAttendance(currentSessionId, base64Frame);
@@ -247,7 +213,7 @@ export default function FacultyLiveSessionPage() {
             } else {
               // Face detected, but not matched with roster
               if (!anyMatchedInThisFrame) {
-                const distText = face.distance ? ` [dist: ${face.distance.toFixed(2)}]` : '';
+                const distText = typeof face.distance === 'number' ? ` [dist: ${face.distance.toFixed(2)}]` : '';
                 setScannerStatus({
                   text: `⚠️ Face detected, but not recognized in class roster${distText}.`,
                   type: 'unrecognized',
@@ -270,8 +236,108 @@ export default function FacultyLiveSessionPage() {
         }
       });
     },
-    [isPaused, triggerShutterFlash, playAttendanceChime, success, error, info]
+    [triggerShutterFlash, playAttendanceChime, success, error, info]
   );
+
+  // Synchronize live camera scanning with session lifecycle
+  useEffect(() => {
+    if (!sessionActive || !sessionId) return;
+
+    let retryTimer: NodeJS.Timeout | null = null;
+    let isActive = true;
+    let activeWebcam: WebcamCaptureHandle | null = null;
+
+    const initSampling = () => {
+      if (!isActive) return;
+      activeWebcam = webcamRef.current;
+      if (activeWebcam) {
+        startScanning(sessionId);
+      } else {
+        retryTimer = setTimeout(initSampling, 250);
+      }
+    };
+
+    initSampling();
+
+    return () => {
+      isActive = false;
+      if (retryTimer) clearTimeout(retryTimer);
+      if (activeWebcam) {
+        activeWebcam.stopLiveSampling();
+      }
+    };
+  }, [sessionActive, sessionId, startScanning]);
+
+  // Step 1: Initialize session on backend
+  const handleStartSession = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!subject || !department) {
+      error('Please specify both subject and department', 'Setup Error');
+      return;
+    }
+
+    try {
+      const payload: CreateSessionPayload = {
+        date,
+        subject,
+        department,
+        year,
+        division,
+      };
+
+      const res = await api.createSession(payload);
+      setSessionId(res.session_id);
+      setStudentsPreloaded(res.students_count);
+      setSessionActive(true);
+      setMatchedFeed([]);
+      setTotalPresentNow(0);
+      setDuplicatesPrevented(0);
+      setIsPaused(false);
+      setScannerStatus({ text: 'Session active. Ready for student faces.', type: 'scanning' });
+
+      success(
+        `Session initiated for ${subject} (${department} - ${year} Div ${division}). Preloaded ${res.students_count} roster students.`,
+        'Session Active'
+      );
+    } catch (err: unknown) {
+      const msg = (err as Error)?.message || 'Failed to start live session';
+      error(msg, 'Session Error');
+    }
+  };
+
+  // Manual instant snap and mark verification
+  const handleManualScanNow = async () => {
+    if (!sessionId || !webcamRef.current || isManualScanning) return;
+    const base64 = webcamRef.current.captureFrame();
+    if (!base64) {
+      error('Unable to capture camera frame. Ensure camera is active.', 'Capture Failed');
+      return;
+    }
+
+    setIsManualScanning(true);
+    setScannerStatus({ text: 'Analyzing camera snapshot with AI...', type: 'scanning' });
+
+    try {
+      const res = await api.realMarkAttendance(sessionId, base64);
+      if (res?.faces && res.faces.length > 0) {
+        const matched = res.faces.filter((f) => f.match);
+        if (matched.length > 0) {
+          triggerShutterFlash();
+          playAttendanceChime();
+          const first = matched[0];
+          success(`Verified ${first.match?.name} (${first.match?.user_id})!`, 'Attendance Recorded');
+        } else {
+          info('Face detected, but does not match any enrolled student.', 'No Match');
+        }
+      } else {
+        info('No face detected in snapshot. Please align face towards camera.', 'No Face Detected');
+      }
+    } catch (err) {
+      error((err as Error)?.message || 'Manual scan failed', 'Scan Error');
+    } finally {
+      setIsManualScanning(false);
+    }
+  };
 
   // Pause / Resume Scanning
   const handleTogglePause = () => {
@@ -338,6 +404,17 @@ export default function FacultyLiveSessionPage() {
               <span>Live Sheet (Main)</span>
               <ExternalLink className="w-3 h-3 opacity-60" />
             </a>
+
+            <button
+              type="button"
+              onClick={handleManualScanNow}
+              disabled={isManualScanning || isPaused}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-[#E0E7FF] hover:bg-[#C7D2FE] border border-[#C7D2FE] text-[#3730A3] font-semibold text-xs shadow-soft-sm transition-all"
+              title="Instantly capture and verify current camera frame"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              <span>{isManualScanning ? 'Analyzing...' : 'Snap & Verify'}</span>
+            </button>
 
             <button
               type="button"
@@ -498,7 +575,7 @@ export default function FacultyLiveSessionPage() {
                 autoStart={true}
                 isScanning={!isPaused}
                 shutterFlash={shutterTrigger}
-                title={`${subject} &bull; Div ${division}`}
+                title={`${subject} • Div ${division}`}
                 badge={isPaused ? 'Scanning Paused' : 'Live Sweeping (~2s)'}
               />
             </div>
@@ -576,7 +653,7 @@ export default function FacultyLiveSessionPage() {
                   Matched Student Polaroids
                 </h3>
                 <p className="text-xs text-[#6E6C86]">
-                  Real-time facial verification &bull; DeepFace Facenet512
+                  Real-time facial verification • DeepFace Facenet512
                 </p>
               </div>
               <span className="text-xs font-mono px-2.5 py-1 rounded-full bg-[#BDEBD6] text-[#1F6B50] font-bold">
