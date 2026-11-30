@@ -87,7 +87,7 @@ SUPABASE_KEY = (
 )
 DB_NAME = os.getenv("DATABASE_NAME", "facerecognition")
 COLLECTION_NAME = os.getenv("COLLECTION_NAME", "students")
-THRESHOLD = float(os.getenv("THRESHOLD", "0.65"))
+THRESHOLD = float(os.getenv("THRESHOLD", "0.45"))
 
 if SUPABASE_URL and SUPABASE_KEY:
     logger.info(f"⚡ Connecting to Supabase at {SUPABASE_URL}...")

@@ -126,7 +126,7 @@ class EmbeddingCache:
 # Global embedding cache instance
 embedding_cache = EmbeddingCache()
 
-def find_best_match_optimized(query_embedding, students_col, threshold=0.6):
+def find_best_match_optimized(query_embedding, students_col, threshold=0.45):
     """Optimized database search with caching"""
     cached_embeddings = embedding_cache.get_embeddings(students_col)
 
@@ -167,7 +167,7 @@ def demo_recognize_optimized():
     data = request.get_json()
     db = current_app.config.get("DB")
     students_col = db.students
-    threshold = float(current_app.config.get("THRESHOLD", "0.6"))
+    threshold = float(current_app.config.get("THRESHOLD", "0.45"))
 
     image_b64 = data.get("image", "")
     if image_b64.startswith("data:"):

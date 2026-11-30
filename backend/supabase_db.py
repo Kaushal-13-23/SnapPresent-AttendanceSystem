@@ -68,6 +68,9 @@ class SupabaseCollection:
             return query_builder
 
         for key, val in filter_dict.items():
+            if "." in key or key.startswith("$"):
+                continue
+
             col_name = "id" if key == "_id" else key
 
             if isinstance(val, dict):
@@ -135,7 +138,7 @@ class SupabaseCollection:
             qb = self.client.table(self.table_name).select("*")
 
             # Apply top-level exact filters where possible
-            direct_filters = {k: v for k, v in filter_dict.items() if not isinstance(v, dict) and k != "$or"}
+            direct_filters = {k: v for k, v in filter_dict.items() if not isinstance(v, dict) and k != "$or" and "." not in k}
             qb = self._apply_filter_to_query(qb, direct_filters)
 
             res = qb.execute()
@@ -161,7 +164,7 @@ class SupabaseCollection:
         try:
             qb = self.client.table(self.table_name).select("*")
 
-            direct_filters = {k: v for k, v in filter_dict.items() if not isinstance(v, dict) and k != "$or"}
+            direct_filters = {k: v for k, v in filter_dict.items() if not isinstance(v, dict) and k != "$or" and "." not in k}
             qb = self._apply_filter_to_query(qb, direct_filters)
 
             res = qb.execute()

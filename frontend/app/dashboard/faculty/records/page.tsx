@@ -31,9 +31,15 @@ export default function FacultyRecordsPage() {
   // Filter criteria
   const [date, setDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [subject, setSubject] = useState<string>('');
-  const [department, setDepartment] = useState<string>(user?.department || 'Computer Engineering');
+  const [department, setDepartment] = useState<string>(user?.department || '');
   const [year, setYear] = useState<string>('TE');
   const [division, setDivision] = useState<string>('A');
+
+  useEffect(() => {
+    if (user?.department && !department) {
+      setDepartment(user.department);
+    }
+  }, [user?.department, department]);
 
   const fetchRecords = useCallback(async () => {
     setIsLoading(true);
@@ -70,14 +76,14 @@ export default function FacultyRecordsPage() {
   const handleReset = () => {
     setDate(new Date().toISOString().split('T')[0]);
     setSubject('');
-    setDepartment(user?.department || 'Computer Engineering');
+    setDepartment(user?.department || '');
     setYear('TE');
     setDivision('A');
     setIsLoading(true);
     api
       .getAttendance({
         date: new Date().toISOString().split('T')[0],
-        department: user?.department || 'Computer Engineering',
+        department: user?.department || undefined,
       })
       .then((res) => {
         setRecords(res.attendance || []);

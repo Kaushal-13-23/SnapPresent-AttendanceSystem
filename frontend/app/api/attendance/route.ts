@@ -11,36 +11,31 @@ export async function GET(request: Request) {
     const subject = searchParams.get('subject');
     const studentId = searchParams.get('student_id');
 
-    // 1. Fetch roster students
+    // 1. Fetch roster students for fallback & metadata resolution
     let rosterQuery = supabaseServer.from('students').select('*');
     if (department) rosterQuery = rosterQuery.eq('department', department);
     if (year) rosterQuery = rosterQuery.eq('year', year);
     if (division) rosterQuery = rosterQuery.eq('division', division);
+    if (studentId) rosterQuery = rosterQuery.eq('studentId', studentId);
 
-    const { data: roster } = await rosterQuery;
+    const { data: rosterStudents } = await rosterQuery;
+    const rosterMap = new Map<string, { studentId: string; studentName?: string; department?: string; year?: string; division?: string }>();
+    (rosterStudents || []).forEach((st) => {
+      if (st.studentId) rosterMap.set(String(st.studentId), st);
+    });
 
-    // 2. Fetch attendance session record if date/subject matches
+    // 2. Query attendance session records
     let attQuery = supabaseServer.from('attendance_records').select('*');
     if (date) attQuery = attQuery.eq('date', date);
     if (department) attQuery = attQuery.eq('department', department);
     if (year) attQuery = attQuery.eq('year', year);
     if (division) attQuery = attQuery.eq('division', division);
-    if (subject) attQuery = attQuery.eq('subject', subject);
+    if (subject) attQuery = attQuery.ilike('subject', `%${subject}%`);
 
-    const { data: sessions } = await attQuery.order('created_at', { ascending: false }).limit(1);
-    const sessionDoc = sessions?.[0] || null;
-
-    const sessionMap: Record<string, { status?: string; markedAt?: string; present?: boolean; marked_at?: string }> = {};
-    if (sessionDoc?.students && Array.isArray(sessionDoc.students)) {
-      sessionDoc.students.forEach((s: { student_id?: string; studentId?: string; status?: string; markedAt?: string; present?: boolean; marked_at?: string }) => {
-        const sid = s.student_id || s.studentId;
-        if (sid) {
-          sessionMap[sid] = s;
-        }
-      });
-    }
+    const { data: sessions } = await attQuery.order('created_at', { ascending: false }).limit(50);
 
     const attendanceList: Array<{
+      id?: string;
       studentId: string;
       studentName: string;
       date: string;
@@ -52,33 +47,92 @@ export async function GET(request: Request) {
       markedAt: string | null;
     }> = [];
 
-    let presentCount = 0;
-    const seen = new Set<string>();
+    // CASE A: Sessions exist -> extract actual session attendance
+    if (sessions && sessions.length > 0) {
+      sessions.forEach((sessionDoc) => {
+        const sessDate = sessionDoc.date || new Date().toISOString().split('T')[0];
+        const sessSubj = sessionDoc.subject || 'Lecture Session';
+        const sessDept = sessionDoc.department || '';
+        const sessYear = sessionDoc.year || '';
+        const sessDiv = sessionDoc.division || '';
 
-    (roster || []).forEach((st) => {
-      const sid = st.studentId;
-      if (!sid || seen.has(sid)) return;
-      seen.add(sid);
+        const rawStudents = Array.isArray(sessionDoc.students) ? sessionDoc.students : [];
+        const seenInSession = new Set<string>();
 
-      if (studentId && sid !== studentId) return;
+        rawStudents.forEach((st: { student_id?: string; studentId?: string; student_name?: string; studentName?: string; present?: boolean; status?: string; marked_at?: string; markedAt?: string }) => {
+          const sid = String(st.student_id || st.studentId || '');
+          if (!sid || seenInSession.has(sid)) return;
+          seenInSession.add(sid);
 
-      const isPresent = sessionMap[sid]?.status === 'present' || sessionMap[sid]?.present === true;
-      if (isPresent) presentCount++;
+          if (studentId && sid !== studentId) return;
 
-      attendanceList.push({
-        studentId: sid,
-        studentName: st.studentName || 'Student',
-        date: date || new Date().toISOString().split('T')[0],
-        subject: subject || 'General Lecture',
-        department: st.department || department || '',
-        year: st.year || year || '',
-        division: st.division || division || '',
-        status: isPresent ? 'present' : 'absent',
-        markedAt: sessionMap[sid]?.markedAt || sessionMap[sid]?.marked_at || null,
+          const isPresent = st.present === true || st.status === 'present';
+          const rosterInfo = rosterMap.get(sid);
+
+          attendanceList.push({
+            id: `${sessionDoc.id}-${sid}`,
+            studentId: sid,
+            studentName: st.student_name || st.studentName || rosterInfo?.studentName || 'Student',
+            date: sessDate,
+            subject: sessSubj,
+            department: sessDept || rosterInfo?.department || '',
+            year: sessYear || rosterInfo?.year || '',
+            division: sessDiv || rosterInfo?.division || '',
+            status: isPresent ? 'present' : 'absent',
+            markedAt: st.marked_at || st.markedAt || null,
+          });
+        });
+
+        // If faculty view (no specific studentId filter), include roster students who were absent
+        if (!studentId && rosterStudents) {
+          rosterStudents.forEach((rst) => {
+            const sid = String(rst.studentId);
+            if (seenInSession.has(sid)) return;
+            if (sessDept && rst.department && rst.department !== sessDept) return;
+            if (sessYear && rst.year && rst.year !== sessYear) return;
+            if (sessDiv && rst.division && rst.division !== sessDiv) return;
+
+            seenInSession.add(sid);
+            attendanceList.push({
+              id: `${sessionDoc.id}-${sid}`,
+              studentId: sid,
+              studentName: rst.studentName || 'Student',
+              date: sessDate,
+              subject: sessSubj,
+              department: rst.department || sessDept,
+              year: rst.year || sessYear,
+              division: rst.division || sessDiv,
+              status: 'absent',
+              markedAt: null,
+            });
+          });
+        }
       });
-    });
+    }
+
+    // CASE B: No matching sessions found -> fallback to showing roster as absent
+    if (attendanceList.length === 0 && rosterStudents && rosterStudents.length > 0) {
+      rosterStudents.forEach((st) => {
+        const sid = String(st.studentId);
+        if (studentId && sid !== studentId) return;
+
+        attendanceList.push({
+          id: `roster-${sid}`,
+          studentId: sid,
+          studentName: st.studentName || 'Student',
+          date: date || new Date().toISOString().split('T')[0],
+          subject: subject || 'No Session Recorded',
+          department: st.department || department || '',
+          year: st.year || year || '',
+          division: st.division || division || '',
+          status: 'absent',
+          markedAt: null,
+        });
+      });
+    }
 
     const total = attendanceList.length;
+    const presentCount = attendanceList.filter((r) => r.status === 'present').length;
     const absentCount = total - presentCount;
     const rate = total > 0 ? Math.round((presentCount / total) * 100) : 0;
 

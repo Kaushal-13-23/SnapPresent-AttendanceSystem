@@ -242,10 +242,14 @@ def create_session():
     if data.get("division"): student_filter["division"] = data.get("division")
 
     try:
+        seen_sids = set()
         students = list(students_col.find(student_filter)) if student_filter else []
         for s in students:
-            sid = s.get("studentId") or s.get("student_id")
-            name = s.get("studentName") or s.get("student_name")
+            sid = str(s.get("studentId") or s.get("student_id") or "")
+            if not sid or sid in seen_sids:
+                continue
+            seen_sids.add(sid)
+            name = str(s.get("studentName") or s.get("student_name") or "Student")
             session_doc["students"].append({
                 "student_id": sid,
                 "student_name": name,
@@ -253,7 +257,7 @@ def create_session():
                 "marked_at": None
             })
         
-        logger.info(f"Created session with {len(students)} students preloaded")
+        logger.info(f"Created session with {len(session_doc['students'])} unique students preloaded")
         
     except Exception as e:
         logger.error(f"Error preloading students: {e}")
@@ -280,11 +284,12 @@ def end_session():
         if not session_doc:
             return jsonify({"error": "Session not found"}), 404
 
-        # Build set of present student ids
-        present_students = set(
-            s.get("student_id") for s in session_doc.get("students", []) 
-            if s.get("present")
-        )
+        # Build map of present student ids and their timestamps
+        present_map = {}
+        for s in session_doc.get("students", []):
+            sid = str(s.get("student_id") or s.get("studentId") or "")
+            if sid and s.get("present") == True:
+                present_map[sid] = s.get("marked_at")
 
         # Get all students in that class
         student_filter = {}
@@ -294,48 +299,55 @@ def end_session():
 
         all_students = list(students_col.find(student_filter)) if student_filter else []
         
-        # Mark absent students
-        absent_count = 0
+        # Build consolidated, de-duplicated final student roster for this session
+        final_students_map = {}
         for s in all_students:
-            sid = s.get("studentId") or s.get("student_id")
-            sname = s.get("studentName") or s.get("student_name")
-            
-            if sid not in present_students:
-                # Update existing entry or create new absent entry
-                updated = collection.update_one(
-                    {"_id": ObjectId(session_id), "students.student_id": sid},
-                    {"$set": {"students.$.present": False, "students.$.marked_at": None}}
-                )
-                
-                if updated.matched_count == 0:
-                    # No existing entry, add new absent entry
-                    collection.update_one(
-                        {"_id": ObjectId(session_id)},
-                        {"$push": {
-                            "students": {
-                                "student_id": sid, 
-                                "student_name": sname, 
-                                "present": False, 
-                                "marked_at": None
-                            }
-                        }}
-                    )
-                absent_count += 1
+            sid = str(s.get("studentId") or s.get("student_id") or "")
+            if not sid:
+                continue
+            sname = str(s.get("studentName") or s.get("student_name") or "Student")
+            is_present = sid in present_map
+            final_students_map[sid] = {
+                "student_id": sid,
+                "student_name": sname,
+                "present": is_present,
+                "marked_at": present_map.get(sid) if is_present else None
+            }
 
-        # Mark session as finalized
+        # Also preserve any student marked present who wasn't in the class filter
+        for s in session_doc.get("students", []):
+            sid = str(s.get("student_id") or s.get("studentId") or "")
+            if sid and s.get("present") and sid not in final_students_map:
+                final_students_map[sid] = {
+                    "student_id": sid,
+                    "student_name": str(s.get("student_name") or s.get("studentName") or "Student"),
+                    "present": True,
+                    "marked_at": s.get("marked_at")
+                }
+
+        final_students = list(final_students_map.values())
+        present_count = sum(1 for st in final_students if st["present"])
+        absent_count = len(final_students) - present_count
+
+        # Mark session as finalized with single atomic update
+        clean_id = str(session_doc.get("id") or session_id)
         collection.update_one(
-            {"_id": ObjectId(session_id)}, 
-            {"$set": {"finalized": True, "ended_at": datetime.now()}}
+            {"id": clean_id},
+            {"$set": {
+                "students": final_students,
+                "finalized": True,
+                "ended_at": datetime.now().isoformat()
+            }}
         )
 
-        logger.info(f"Session finalized: {len(present_students)} present, {absent_count} absent")
+        logger.info(f"Session finalized: {present_count} present, {absent_count} absent")
 
         return jsonify({
             "success": True,
             "statistics": {
-                "present_count": len(present_students),
+                "present_count": present_count,
                 "absent_count": absent_count,
-                "total_students": len(all_students)
+                "total_students": len(final_students)
             }
         })
 
@@ -398,7 +410,7 @@ def mark_attendance_with_duplicate_prevention():
         # Recognition logic (same as demo session)
         db = current_app.config.get("DB")
         students_col = db.students
-        threshold = float(current_app.config.get("THRESHOLD", 0.65))
+        threshold = float(current_app.config.get("THRESHOLD", 0.45))
         
         # Search ALL students (same as demo session)
         students = list(students_col.find({"embeddings": {"$exists": True, "$ne": None}}))
