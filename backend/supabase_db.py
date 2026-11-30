@@ -107,6 +107,40 @@ class SupabaseCollection:
                     return False
                 continue
 
+            # Dot notation support (e.g. "students.student_id" or "a.b")
+            if "." in key:
+                parts = key.split(".")
+                first_part = parts[0]
+                rest_parts = parts[1:]
+                first_val = doc.get(first_part)
+                if isinstance(first_val, list):
+                    matched_any = False
+                    for item in first_val:
+                        sub_curr = item
+                        for p in rest_parts:
+                            if isinstance(sub_curr, dict):
+                                sub_curr = sub_curr.get(p)
+                            else:
+                                sub_curr = None
+                        if str(sub_curr) == str(val):
+                            matched_any = True
+                            break
+                    if not matched_any:
+                        return False
+                    continue
+                elif isinstance(first_val, dict):
+                    sub_curr = first_val
+                    for p in rest_parts:
+                        if isinstance(sub_curr, dict):
+                            sub_curr = sub_curr.get(p)
+                        else:
+                            sub_curr = None
+                    if str(sub_curr) != str(val):
+                        return False
+                    continue
+                else:
+                    return False
+
             doc_key = "_id" if key == "_id" else key
             doc_val = doc.get(doc_key, doc.get("id" if key == "_id" else key))
 
@@ -219,10 +253,10 @@ class SupabaseCollection:
                     if k.startswith("students.$."):
                         # Handling array element update in attendance_records
                         field_name = k.replace("students.$.", "")
-                        sid_filter = filter_dict.get("students.student_id")
+                        sid_filter = str(filter_dict.get("students.student_id") or filter_dict.get("students.studentId") or "")
                         if "students" in current_data and isinstance(current_data["students"], list):
                             for s in current_data["students"]:
-                                if s.get("student_id") == sid_filter:
+                                if str(s.get("student_id") or s.get("studentId") or "") == sid_filter:
                                     s[field_name] = v.isoformat() if isinstance(v, datetime) else v
                     else:
                         current_data[k] = v.isoformat() if isinstance(v, datetime) else v

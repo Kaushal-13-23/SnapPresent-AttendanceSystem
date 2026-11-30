@@ -66,7 +66,10 @@ export async function GET(request: Request) {
 
           if (studentId && sid !== studentId) return;
 
-          const isPresent = st.present === true || st.status === 'present';
+          const isPresent =
+            st.present === true ||
+            String(st.present).toLowerCase() === 'true' ||
+            String(st.status || '').toLowerCase().includes('present');
           const rosterInfo = rosterMap.get(sid);
 
           attendanceList.push({
@@ -131,14 +134,33 @@ export async function GET(request: Request) {
       });
     }
 
-    const total = attendanceList.length;
-    const presentCount = attendanceList.filter((r) => r.status === 'present').length;
+    // De-duplicate by (date, subject, studentId) so duplicate test sessions on the same day don't multiply rows
+    const consolidatedMap = new Map<string, (typeof attendanceList)[0]>();
+    attendanceList.forEach((item) => {
+      const key = `${item.date}__${item.subject.toLowerCase().trim()}__${item.studentId}`;
+      const existing = consolidatedMap.get(key);
+      if (!existing) {
+        consolidatedMap.set(key, item);
+      } else {
+        if (item.status === 'present' && existing.status !== 'present') {
+          consolidatedMap.set(key, item);
+        } else if (item.status === 'present' && existing.status === 'present') {
+          if (item.markedAt && !existing.markedAt) {
+            consolidatedMap.set(key, item);
+          }
+        }
+      }
+    });
+
+    const finalRecords = Array.from(consolidatedMap.values());
+    const total = finalRecords.length;
+    const presentCount = finalRecords.filter((r) => r.status === 'present').length;
     const absentCount = total - presentCount;
     const rate = total > 0 ? Math.round((presentCount / total) * 100) : 0;
 
     return NextResponse.json({
       success: true,
-      attendance: attendanceList,
+      attendance: finalRecords,
       stats: {
         totalStudents: total,
         presentToday: presentCount,

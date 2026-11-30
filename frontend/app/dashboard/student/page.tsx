@@ -19,6 +19,21 @@ import { api, StudentRecord, AttendanceRecord, AttendanceStats } from '@/lib/api
 import { StatusStamp } from '@/components/StatusStamp';
 import { SkeletonCard } from '@/components/Skeleton';
 
+function formatAttendanceTime(val: string | null | undefined): string {
+  if (!val) return '—';
+  const trimmed = val.trim();
+  if (/^\d{1,2}:\d{2}(:\d{2})?(\s?[AP]M)?$/i.test(trimmed)) {
+    return trimmed;
+  }
+  try {
+    const d = new Date(trimmed);
+    if (!isNaN(d.getTime())) {
+      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+  } catch {}
+  return trimmed.length >= 16 ? trimmed.substring(11, 16) : trimmed;
+}
+
 export default function StudentOverviewPage() {
   const { user } = useAuth();
   const [studentRecord, setStudentRecord] = useState<StudentRecord | null>(null);
@@ -319,7 +334,7 @@ export default function StudentOverviewPage() {
                           </td>
                           <td className="py-3.5 px-4 font-mono text-[#6E6C86]">{record.date}</td>
                           <td className="py-3.5 px-4 font-mono text-[#6E6C86]">
-                            {record.markedAt ? record.markedAt.substring(11, 16) : '—'}
+                            {formatAttendanceTime(record.markedAt)}
                           </td>
                           <td className="py-3.5 px-4 text-right">
                             <StatusStamp status={record.status} size="sm" animate={false} />

@@ -20,6 +20,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { WebcamCapture, WebcamCaptureHandle } from '@/components/WebcamCapture';
+import { ViewfinderFaceInfo } from '@/components/Viewfinder';
 import { StatusStamp } from '@/components/StatusStamp';
 import { useAuth } from '@/lib/auth-context';
 import { useToast } from '@/lib/toast-context';
@@ -68,6 +69,7 @@ export default function FacultyLiveSessionPage() {
   const [duplicatesPrevented, setDuplicatesPrevented] = useState<number>(0);
   const [matchedFeed, setMatchedFeed] = useState<RecognizedEvent[]>([]);
   const [shutterTrigger, setShutterTrigger] = useState<boolean>(false);
+  const [latestDetectedFace, setLatestDetectedFace] = useState<ViewfinderFaceInfo | null>(null);
 
   // Final Summary Modal
   const [isEndingSession, setIsEndingSession] = useState<boolean>(false);
@@ -150,6 +152,7 @@ export default function FacultyLiveSessionPage() {
               text: 'Looking for faces... Please face the camera with good lighting.',
               type: 'scanning',
             });
+            setLatestDetectedFace(null);
             return;
           }
 
@@ -159,6 +162,13 @@ export default function FacultyLiveSessionPage() {
           res.faces.forEach((face) => {
             if (face.match) {
               anyMatchedInThisFrame = true;
+              setLatestDetectedFace({
+                name: face.match.name,
+                studentId: face.match.user_id,
+                confidence: face.confidence,
+                box: face.box,
+                status: face.status,
+              });
               const nowTime = new Date().toLocaleTimeString([], {
                 hour: '2-digit',
                 minute: '2-digit',
@@ -213,6 +223,13 @@ export default function FacultyLiveSessionPage() {
             } else {
               // Face detected, but not matched with roster
               if (!anyMatchedInThisFrame) {
+                setLatestDetectedFace({
+                  name: undefined,
+                  studentId: undefined,
+                  confidence: face.confidence,
+                  box: face.box,
+                  status: 'unrecognized',
+                });
                 const distText = typeof face.distance === 'number' ? ` [dist: ${face.distance.toFixed(2)}]` : '';
                 setScannerStatus({
                   text: `⚠️ Face detected, but not recognized in class roster${distText}.`,
@@ -322,14 +339,37 @@ export default function FacultyLiveSessionPage() {
       if (res?.faces && res.faces.length > 0) {
         const matched = res.faces.filter((f) => f.match);
         if (matched.length > 0) {
+          const first = matched[0];
+          setLatestDetectedFace({
+            name: first.match?.name,
+            studentId: first.match?.user_id,
+            confidence: first.confidence,
+            box: first.box,
+            status: first.status,
+          });
+          setScannerStatus({
+            text: `✅ Verified: ${first.match?.name} (${first.match?.user_id}) - ${first.confidence?.toFixed(1) ?? '95'}% match`,
+            type: 'matched',
+          });
           triggerShutterFlash();
           playAttendanceChime();
-          const first = matched[0];
           success(`Verified ${first.match?.name} (${first.match?.user_id})!`, 'Attendance Recorded');
         } else {
+          setLatestDetectedFace({
+            name: undefined,
+            studentId: undefined,
+            confidence: res.faces[0].confidence,
+            box: res.faces[0].box,
+            status: 'unrecognized',
+          });
+          setScannerStatus({
+            text: '⚠️ Face detected, but not recognized in class roster.',
+            type: 'unrecognized',
+          });
           info('Face detected, but does not match any enrolled student.', 'No Match');
         }
       } else {
+        setLatestDetectedFace(null);
         info('No face detected in snapshot. Please align face towards camera.', 'No Face Detected');
       }
     } catch (err) {
@@ -575,8 +615,10 @@ export default function FacultyLiveSessionPage() {
                 autoStart={true}
                 isScanning={!isPaused}
                 shutterFlash={shutterTrigger}
+                scanStatus={scannerStatus.type}
+                detectedFace={latestDetectedFace}
                 title={`${subject} • Div ${division}`}
-                badge={isPaused ? 'Scanning Paused' : 'Live Sweeping (~2s)'}
+                badge={isPaused ? 'Scanning Paused' : scannerStatus.type === 'matched' ? 'Face Verified' : 'Live Sweeping (~2s)'}
               />
             </div>
 

@@ -2,7 +2,7 @@
 
 import React, { useRef, useState, useEffect, useCallback, forwardRef, useImperativeHandle } from 'react';
 import { CameraOff, RefreshCw } from 'lucide-react';
-import { Viewfinder } from './Viewfinder';
+import { Viewfinder, ViewfinderFaceInfo } from './Viewfinder';
 
 export interface WebcamCaptureHandle {
   captureFrame: () => string | null;
@@ -21,6 +21,8 @@ export interface WebcamCaptureProps {
   mirrored?: boolean;
   sampleIntervalMs?: number; // default ~2000ms
   autoStart?: boolean;
+  scanStatus?: 'scanning' | 'matched' | 'unrecognized' | 'warming' | 'idle';
+  detectedFace?: ViewfinderFaceInfo | null;
 }
 
 export const WebcamCapture = forwardRef<WebcamCaptureHandle, WebcamCaptureProps>(function WebcamCapture(
@@ -34,6 +36,8 @@ export const WebcamCapture = forwardRef<WebcamCaptureHandle, WebcamCaptureProps>
     mirrored = true,
     sampleIntervalMs = 2000,
     autoStart = true,
+    scanStatus = 'scanning',
+    detectedFace = null,
   },
   ref
 ) {
@@ -217,6 +221,8 @@ export const WebcamCapture = forwardRef<WebcamCaptureHandle, WebcamCaptureProps>
         shutterFlash={shutterFlash || internalFlash}
         title={title}
         badge={badge}
+        scanStatus={scanStatus}
+        detectedFace={detectedFace}
         className="w-full aspect-[4/3] max-h-[480px]"
       >
         {/* Hidden video element feeding into viewfinder */}

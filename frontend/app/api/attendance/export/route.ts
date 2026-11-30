@@ -26,24 +26,37 @@ export async function GET(request: Request) {
       return NextResponse.json({ success: false, error: error.message }, { status: 500 });
     }
 
-    const flatRows: Array<Record<string, unknown>> = [];
+    const dedupMap = new Map<string, Record<string, unknown>>();
     (sessions || []).forEach((sess) => {
       if (Array.isArray(sess.students)) {
         sess.students.forEach((st: { student_id?: string; student_name?: string; present?: boolean; marked_at?: string }) => {
-          flatRows.push({
+          const sid = st.student_id || '';
+          if (!sid) return;
+          const key = `${sess.date}__${String(sess.subject || '').toLowerCase().trim()}__${sid}`;
+          const isPresent = st.present === true;
+          const row = {
             date: sess.date,
             subject: sess.subject,
             department: sess.department,
             year: sess.year,
             division: sess.division,
-            studentId: st.student_id || '',
+            studentId: sid,
             studentName: st.student_name || 'Student',
-            status: st.present ? 'Present' : 'Absent',
+            status: isPresent ? 'Present' : 'Absent',
             markedAt: st.marked_at || null,
-          });
+          };
+
+          const existing = dedupMap.get(key);
+          if (!existing) {
+            dedupMap.set(key, row);
+          } else if (isPresent && existing.status !== 'Present') {
+            dedupMap.set(key, row);
+          }
         });
       }
     });
+
+    const flatRows = Array.from(dedupMap.values());
 
     return NextResponse.json({ success: true, data: flatRows });
   } catch (err: unknown) {

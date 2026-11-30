@@ -104,13 +104,14 @@ code, pre, .font-mono {
 
 /* Viewfinder Scan Line Animation */
 @keyframes scan-sweep {
-  0% { transform: translateY(-100%); opacity: 0.4; }
-  50% { opacity: 0.9; }
-  100% { transform: translateY(500%); opacity: 0.4; }
+  0% { top: 0%; opacity: 0.5; }
+  50% { opacity: 1; }
+  100% { top: 98%; opacity: 0.5; }
 }
 
 .animate-scan-line {
-  animation: scan-sweep 3s ease-in-out infinite;
+  position: absolute;
+  animation: scan-sweep 2.4s ease-in-out infinite alternate;
 }
 
 /* Reduced Motion Overrides */

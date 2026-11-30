@@ -219,6 +219,8 @@ export default function RegisterFacePage() {
             <WebcamCapture
               ref={webcamRef}
               autoStart={true}
+              isScanning={!isAllFramesCaptured}
+              scanStatus={isAllFramesCaptured ? 'matched' : 'scanning'}
               title={isAllFramesCaptured ? 'Frames Complete' : activePrompt.badge}
               badge={`Frame ${Math.min(capturedFrames.length + 1, 5)} of 5`}
             />
