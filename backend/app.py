@@ -77,14 +77,16 @@ except Exception as e:
 
 load_dotenv()
 
-# Database setup: Connects to Supabase if credentials are provided, falls back to MongoDB
-SUPABASE_URL = os.getenv("SUPABASE_URL") or "https://zyxquwpfoqgzksnflxyj.supabase.co"
+# Database setup: Supabase is used when credentials are supplied in the
+# environment, otherwise the app falls back to MongoDB. Credentials are never
+# defaulted in source, so a clone cannot connect to a real project by accident.
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip()
 SUPABASE_KEY = (
     os.getenv("SUPABASE_KEY")
     or os.getenv("SUPABASE_SERVICE_ROLE_KEY")
     or os.getenv("SUPABASE_ANON_KEY")
-    or "sb_publishable_LLxyULXMXTvojtwfw9WP4w_tZbv67va"
-)
+    or ""
+).strip()
 DB_NAME = os.getenv("DATABASE_NAME", "facerecognition")
 COLLECTION_NAME = os.getenv("COLLECTION_NAME", "students")
 THRESHOLD = float(os.getenv("THRESHOLD", "0.45"))
